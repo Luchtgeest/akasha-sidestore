@@ -1,0 +1,41 @@
+name: build
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: [patch.py, .github/workflows/build.yml]
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: xcode-27
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+        with: {path: ours}
+      - uses: actions/checkout@v7
+        with: {repository: SideStore/SideStore, ref: a6cb0e7b5cbe8ab5feef2a357dc9a6bdd6ad5aa0, submodules: recursive, path: src}
+      - name: SideSign PR 14
+        working-directory: src/Dependencies/SideSign
+        run: |
+          git fetch origin pull/14/head
+          git checkout 8f2154754f7b8f3d86ece34a1afb14be4ca63c62
+      - name: patch
+        working-directory: src
+        run: |
+          python3 ../ours/patch.py .
+          git diff --submodule=diff
+      - run: brew install ldid xcbeautify
+      - uses: maxim-lobanov/setup-xcode@v1.7.0
+        with: {xcode-version: "27.2"}
+      - name: build
+        working-directory: src
+        run: python3 scripts/ci/workflow.py build
+      - name: check
+        working-directory: src
+        run: |
+          shasum -a 256 SideStore.ipa
+          mkdir u && unzip -q SideStore.ipa -d u
+          grep -rlq HK421J6T7P u/Payload && echo "health id present"
+      - uses: actions/upload-artifact@v7
+        with: {name: SideStore-akasha, path: src/SideStore.ipa}
