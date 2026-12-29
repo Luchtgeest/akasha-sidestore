@@ -2,7 +2,7 @@ name: build
 on:
   workflow_dispatch:
   push:
-    branches: [main]
+    branches: [main, split]
     paths: [patch.py, .github/workflows/build.yml]
 permissions:
   contents: read
@@ -37,5 +37,6 @@ jobs:
           shasum -a 256 SideStore.ipa
           mkdir u && unzip -q SideStore.ipa -d u
           grep -rlq HK421J6T7P u/Payload && echo "health id present"
+          grep -rlq PrepareRefreshIntent u/Payload/*.app/Metadata.appintents && grep -rlq InstallRefreshIntent u/Payload/*.app/Metadata.appintents && echo "split refresh actions present"
       - uses: actions/upload-artifact@v7
         with: {name: SideStore-akasha, path: src/SideStore.ipa}
