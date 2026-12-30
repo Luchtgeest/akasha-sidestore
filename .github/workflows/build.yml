@@ -1,42 +1,89 @@
 name: build
 on:
-  workflow_dispatch:
   push:
-    branches: [main, split]
-    paths: [patch.py, .github/workflows/build.yml]
+    branches: [personal/sidestore-v1.1]
 permissions:
   contents: read
+concurrency:
+  group: ${{ github.ref }}
+  cancel-in-progress: true
+env:
+  LIB: SideStore/Dependencies/minimuxer/IDevice.xcframework
 jobs:
   build:
+    name: SideStore Personal V1.1
     runs-on: xcode-27
-    timeout-minutes: 60
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v7
-        with: {path: ours}
+        with: {path: ours, persist-credentials: false}
       - uses: actions/checkout@v7
-        with: {repository: SideStore/SideStore, ref: a6cb0e7b5cbe8ab5feef2a357dc9a6bdd6ad5aa0, submodules: recursive, path: src}
+        with: {repository: SideStore/SideStore, ref: a6cb0e7b5cbe8ab5feef2a357dc9a6bdd6ad5aa0, submodules: recursive, path: SideStore, persist-credentials: false}
       - name: SideSign PR 14
-        working-directory: src/Dependencies/SideSign
+        working-directory: SideStore/Dependencies/SideSign
         run: |
           git fetch origin pull/14/head
           git checkout 8f2154754f7b8f3d86ece34a1afb14be4ca63c62
       - name: patch
-        working-directory: src
+        working-directory: SideStore
         run: |
           python3 ../ours/patch.py .
           git diff --submodule=diff
-      - run: brew install ldid xcbeautify
       - uses: maxim-lobanov/setup-xcode@v1.7.0
         with: {xcode-version: "27.2"}
+      - uses: actions/cache/restore@v6
+        id: lib
+        with:
+          path: ${{ env.LIB }}
+          key: idevice-3e55c84-1
+      - uses: actions/checkout@v7
+        if: steps.lib.outputs.cache-hit != 'true'
+        with: {repository: SideStore/idevice, ref: 3e55c8486b2057e40c1f74aaaa1155c82341cf76, path: idevice, persist-credentials: false}
+      - name: library
+        if: steps.lib.outputs.cache-hit != 'true'
+        working-directory: idevice/ffi
+        run: |
+          command -v rustup || { brew install rustup; echo "$(brew --prefix rustup)/bin" >> "$GITHUB_PATH"; export PATH="$(brew --prefix rustup)/bin:$PATH"; }
+          rustup toolchain install 1.100.1 --profile minimal --target aarch64-apple-ios
+          export RUSTUP_TOOLCHAIN=1.100.1
+          cargo install --locked bindgen-cli
+          export PATH="$HOME/.cargo/bin:$PATH"
+          IPHONEOS_DEPLOYMENT_TARGET=17.0 BINDGEN_EXTRA_CLANG_ARGS="--sysroot=$(xcrun --sdk iphoneos --show-sdk-path)" \
+            cargo build --release --locked --target aarch64-apple-ios --features obfuscate,cryptexd
+          cd ..
+          A=target/aarch64-apple-ios/release/libidevice_ffi.a
+          for f in cryptexd_install_ddi cryptexd_connect_rsd cryptexd_copy_installed cryptex1_assets_load tunnel_create_rppairing_with_options idevice_to_stream; do
+            grep -qa "_$f" "$A" || { echo "::error::$f"; exit 1; }
+          done
+          cp ffi/idevice.h swift/include/idevice.h
+          xcodebuild -create-xcframework -library "$A" -headers swift/include -output "$GITHUB_WORKSPACE/$LIB"
+      - uses: actions/cache/save@v6
+        if: steps.lib.outputs.cache-hit != 'true'
+        with:
+          path: ${{ env.LIB }}
+          key: idevice-3e55c84-1
+      - run: brew install ldid xcbeautify
       - name: build
-        working-directory: src
+        working-directory: SideStore
         run: python3 scripts/ci/workflow.py build
       - name: check
-        working-directory: src
+        working-directory: SideStore
         run: |
-          shasum -a 256 SideStore.ipa
-          mkdir u && unzip -q SideStore.ipa -d u
-          grep -rlq HK421J6T7P u/Payload && echo "health id present"
-          grep -rlq PrepareRefreshIntent u/Payload/*.app/Metadata.appintents && grep -rlq InstallRefreshIntent u/Payload/*.app/Metadata.appintents && echo "split refresh actions present"
+          set -euo pipefail
+          no() { echo "::error::$1"; exit 1; }
+          mkdir u
+          unzip -q SideStore.ipa -d u
+          grep -rq HK421J6T7P u/Payload || no "V1.0 part 1"
+          for n in PrepareRefreshIntent InstallRefreshIntent MountDDIIntent RefreshAllAppsIntent; do
+            grep -rq "$n" u/Payload/*.app/Metadata.appintents || no "$n"
+          done
+          grep -rqa com.apple.MobileAsset.DDI u/Payload || no "V1.1"
+          for p in u/Payload/*.app; do for k in CFBundleIdentifier CFBundleName CFBundleShortVersionString; do /usr/libexec/PlistBuddy -c "Print :$k" "$p/Info.plist"; done; done
+          mv SideStore.ipa "../SideStore Personal V1.1.ipa"
+          shasum -a 256 "../SideStore Personal V1.1.ipa"
       - uses: actions/upload-artifact@v7
-        with: {name: SideStore-akasha, path: src/SideStore.ipa}
+        with:
+          name: SideStore Personal V1.1
+          path: SideStore Personal V1.1.ipa
+          if-no-files-found: error
+          retention-days: 3

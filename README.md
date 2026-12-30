@@ -1,4 +1,4 @@
-# SideStore Personal V1.0
+# SideStore Personal V1.1
 
 A personal, unofficial build of [SideStore](https://github.com/SideStore/SideStore). Not affiliated with the SideStore team, no support.
 

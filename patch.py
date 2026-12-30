@@ -1,18 +1,15 @@
-"""Personal patch for SideStore: official source + official SideSign PR 14 (sign-in) + HealthKit for free accounts
-+ a refresh split into two Shortcuts actions.
-Usage: patch.py <SideStore root>. Base: SideStore a6cb0e7, SideSign 8f21547. Stops unless every spot matches exactly once."""
+"""SideStore Personal V1.1. Modified for personal use, 2026-12-30. Usage: patch.py <SideStore root>"""
 import sys, pathlib
 R = pathlib.Path(sys.argv[1])
 def r(p, a, b):
     f = R / p; s = f.read_text(encoding="utf-8"); assert s.count(a) == 1, f"{p}: {s.count(a)} matches, {a[:70]!r}"; f.write_text(s.replace(a, b), encoding="utf-8")
-# 1. HealthKit: Apple allows it for free accounts (supported capabilities table). Same id as fastlane app_service.rb
+# Credits: Project516, GordonFreem3n
 F = "Dependencies/SideSign/Sources/Models/Feature.swift"; E = "Dependencies/SideSign/Sources/Models/Entitlement.swift"
 r(F, "        case .appGroups:                       self = .appGroups\n", "        case .appGroups:                       self = .appGroups\n        case .healthKit:                       self = .healthKit\n")
 r(F, '    static let appGroups: Feature                       = "APG3427HIY"\n', '    static let appGroups: Feature                       = "APG3427HIY"\n    static let healthKit: Feature                       = "HK421J6T7P"\n')
 r(F, "    static let freeFeatures: Set<Feature> = [\n        .appGroups,\n", "    static let freeFeatures: Set<Feature> = [\n        .appGroups,\n        .healthKit,\n")
 r(F, "    static let paidFeatures: Set<Feature> = [\n        .appGroups,\n", "    static let paidFeatures: Set<Feature> = [\n        .appGroups,\n        .healthKit,\n")
 r(E, "    static let freeEntitlements: Set<Entitlement> = [\n        .appGroups,\n", "    static let freeEntitlements: Set<Entitlement> = [\n        .appGroups,\n        .healthKit,\n")
-# 2. Sign-in: on -29004 try again with a new device identity, 3 tries at most. Idea: Project516, GordonFreem3n
 r("SideStore/Core/Anisette/AnisetteConfigManager.swift", "    private nonisolated var configFileURL: URL {\n",
 """    public nonisolated func resetIdentity() {
         anisetteAdiBlob = nil
@@ -41,15 +38,13 @@ r(S, "    private func signIn(appleID: String, password: String) async throws ->
 
     private func signIn(appleID: String, password: String) async throws -> (ALTAccount, ALTAppleAPISession) {
 """)
-# 3. Split refresh: one Shortcuts action downloads the profiles, a second one installs them.
-# The shortcut turns cellular data off in between, so SideStore never has to open the Shortcuts app.
 r("SideStore/Core/Operations/RefreshGroup.swift", "    var isCellularRefreshGroup: Bool = false\n",
 """    var isCellularRefreshGroup: Bool = false
-    var defersInjection: Bool = false // Split refresh: leave the profiles in sharedContext.pendingProfiles.
+    var defersInjection: Bool = false
 """)
 P = "SideStore/Core/Operations/PipelineRunner.swift"
 r(P, "            try await ensureMinimuxerReady()\n",
-"""            if !group.defersInjection { // Downloading needs no device connection.
+"""            if !group.defersInjection {
                 try await ensureMinimuxerReady()
             }
 """)
@@ -60,7 +55,6 @@ B = "SideStore/Core/Operations/StandaloneOperations/BackgroundRefreshAppsOperati
 r(B, "    var ignoresServerNotFoundError: Bool = true\n",
 """    var ignoresServerNotFoundError: Bool = true
     
-    // Split refresh: collect the profiles instead of installing them. The caller records the result.
     var defersInjection: Bool = false
     private(set) var deferredBatches: [PendingProfileBatch] = []
 """)
@@ -81,9 +75,7 @@ r(B, D, D + "        guard !self.defersInjection else { return }\n        \n")
 I = "AltStore/Intents/App Intents/RefreshAllAppsIntent.swift"
 r(I, "import AppIntents\n", "import AppIntents\nimport CoreData\nimport Minimuxer\nimport SideSign\n")
 A = "@available(iOS 17.0, tvOS 17.0, *)\nprivate extension RefreshAllAppsIntent\n"
-r(I, A, """// Split refresh. Both actions answer with text and never throw:
-// a failed action stops the shortcut, which would leave cellular data off.
-@available(iOS 17.0, tvOS 17.0, *)
+r(I, A, """@available(iOS 17.0, tvOS 17.0, *)
 struct PrepareRefreshIntent: AppIntent, ProgressReportingIntent, ForegroundContinuableIntent
 {
     static var title: LocalizedStringResource = "갱신 1 · 받아 두기"
@@ -102,7 +94,6 @@ struct PrepareRefreshIntent: AppIntent, ProgressReportingIntent, ForegroundConti
         let progress = self.progress
         var prepared = SplitRefresh.Prepared(report: .init(reason: "취소됨"))
         
-        // Same limit as Refresh All Apps: ask to continue in the foreground at ~27 seconds.
         for await event in SplitRefresh.events(after: 27, work: { await SplitRefresh.prepare(progress: progress) })
         {
             if let event
@@ -141,7 +132,6 @@ struct InstallRefreshIntent: AppIntent
     
     func perform() async throws -> some IntentResult & ReturnsValue<String>
     {
-        // iOS stops a background action at ~30 seconds, so always answer before that, even if the connection is stuck.
         var report = SplitRefresh.Report(reason: "25초 안에 끝나지 않음")
         for await event in SplitRefresh.events(after: 25, work: { await SplitRefresh.install() })
         {
@@ -177,7 +167,7 @@ private actor SplitRefresh
     {
         var done = 0
         var failed = 0
-        var reason: String? // nil if everything worked
+        var reason: String?
         var isRecorded = false
         
         func text(success: String, partial: String, failure: String) -> String
@@ -213,7 +203,6 @@ private actor SplitRefresh
 @available(iOS 17.0, tvOS 17.0, *)
 private extension SplitRefresh
 {
-    // Emits the result of `work`, and nil once `seconds` have passed. The reader never waits for stuck work.
     static func events<T: Sendable>(after seconds: Double, work: @escaping @Sendable () async -> T) -> AsyncStream<T?>
     {
         return AsyncStream { continuation in
@@ -238,7 +227,6 @@ private extension SplitRefresh
             defer { withExtendedLifetime(context) {} }
             let installedApps = await context.perform { InstalledApp.fetchAppsForRefreshingAll(in: context) }
             
-            // Same as AppManager.backgroundRefresh(), but without installing.
             let operationContext = StandaloneOperationContext(steps: .backgroundRefreshApps,
                                                               dbBackgroundContext: DatabaseManager.shared.persistentContainer.newBackgroundContext())
             let operation = try BackgroundRefreshAppsOperation(installedApps: installedApps, context: operationContext)
@@ -278,7 +266,7 @@ private extension SplitRefresh
     static func install() async -> Report
     {
         guard let prepared = await SplitRefresh.shared.take() else {
-            try? await DatabaseManager.shared.start() // The app was relaunched, and the result still has to be recorded.
+            try? await DatabaseManager.shared.start()
             return Report(reason: "받아 둔 것이 없음")
         }
         guard !prepared.batches.isEmpty else {
@@ -309,13 +297,12 @@ private extension SplitRefresh
             {
                 debugLog("[SplitRefresh] Failed to install profiles for \\(batch.bundleID): \\(error)")
                 report.reason = connectionProblem ?? self.reason(for: error)
-                if connectionProblem != nil { break } // The others would fail the same way.
+                if connectionProblem != nil { break }
             }
         }
         return report
     }
     
-    // Returns nil once the device answers, or why it does not.
     static func waitForDevice(seconds: TimeInterval) async -> String?
     {
         let deadline = Date().addingTimeInterval(seconds)
@@ -367,7 +354,6 @@ private extension SplitRefresh
         }
     }
     
-    // Settings > Advanced > View Refresh Attempts
     static func record(_ text: String, isSuccess: Bool) async
     {
         guard DatabaseManager.shared.isStarted else { return }
@@ -390,7 +376,6 @@ private extension SplitRefresh
         }
     }
     
-    // The download step scheduled the expiration warning and widgets with the old date.
     static func updateExpirationNotices() async
     {
         let context = DatabaseManager.shared.persistentContainer.newBackgroundContext()
@@ -418,4 +403,254 @@ private extension SplitRefresh
 }
 
 """ + A)
-print("all 18 edits applied")
+M = "Dependencies/minimuxer/"
+r(M + "DeviceGateway/Package.swift", """             name: "IDevice",
+             url: "https://github.com/SideStore/idevice/releases/download/v0.1.68-ss-3e55c84/idevice-xcframework-v0.1.68-ss-3e55c84.zip#DeviceGateway",
+             checksum: "445702d53942597deb4cdec2c4122d16a3f4ac124ce26cd75b68dab3dad92416"
+""", """             name: "IDevice",
+             path: "../IDevice.xcframework"
+""")
+C = "    // WirelessPair Constants\n"
+r(M + "Common/MinimuxerConstants.swift", C, """    public static let ddiCryptexBaseURL = "https://raw.githubusercontent.com/doronz88/DeveloperDiskImage/03e4af735b4aed4139404f1ca3ad708033abca5a/PersonalizedImages/Xcode_iOS_DDI_Cryptex/"
+    public static let ddiCryptexFiles: [(name: String, sha256: String)] = [
+        ("BuildManifest.plist", "82dfaea6380c3c4e4c9f2d367b0f8524d3ccf3669ad5ce7d4a4f84b9daed61cb"),
+        ("Image.dmg.cryptex_info", "d4cc2a0ac05e7df055e508a121188f046e0c811fb51df3196b47fa6d27631dfc"),
+        ("Image.dmg.root_hash", "757685da3dbc0d572682359ae9fb6ddcc53bf46f9af178359d55a03c6d40f500"),
+        ("Image.dmg.trustcache", "d679b8aba65c3b38a0effb50c6e64865bcf83501bf614e212bd1343731b540ba"),
+        ("Image.dmg", "e4b0de4bdf85edaacd01da60813e19aace08c727acb4ceb0e5309c7a3d2d8cea")
+    ]
+
+""" + C)
+G = M + "DeviceGateway/DeviceGatewayAPI.swift"
+r(G, "    func isDDIMounted() async throws -> Bool\n", """    func isDDIMounted() async throws -> Bool
+    func isDDICryptexInstalled() async throws -> Bool
+    func installDDICryptex(directory: String) async throws
+""")
+P = "public protocol DeviceGatewayAPI: AnyObject, Sendable {\n"
+r(G, P, """public extension DeviceGatewayAPI {
+    func isDDICryptexInstalled() async throws -> Bool { false }
+    func installDDICryptex(directory: String) async throws {
+        throw DeviceGatewayError(.unsupportedOperation, reason: "DDI cryptex")
+    }
+}
+
+""" + P)
+W = M + "DeviceGateway/idevice/IdeviceGateway.swift"
+A = "    private func isDeveloperDiskImageMounted(mounterClient: OpaquePointer) throws -> Bool {\n"
+r(W, A, """    private func throwIfFailed(_ step: String, _ err: UnsafeMutablePointer<IdeviceFfiError>?) throws {
+        guard let err = err else { return }
+        defer { idevice_error_free(err) }
+        let msg = getErrorMessage(from: err)
+        debugLog("[IdeviceGateway] \\(step) failed: code=\\(err.pointee.code), message=\\(msg)")
+        throw IdeviceGatewayError(.serviceError, reason: "\\(step) failed, error: (\\(msg))")
+    }
+
+    private func syncIsDDICryptexInstalled() throws -> Bool {
+        debugLog("[IdeviceGateway] isDDICryptexInstalled() called")
+        try verifyInitialized()
+        guard pairingFileType == .rppairing else { return false }
+        return try performWithService(connect: cryptexd_connect_rsd, cleanup: { _ in }, serviceName: "cryptexd") { client in
+            var installed: UnsafeMutablePointer<InstalledCryptexC>? = nil
+            var count: UInt = 0
+            try throwIfFailed("Reading the installed cryptexes", cryptexd_copy_installed(client, &installed, &count))
+            defer { cryptexd_free_installed(installed, count) }
+            guard let installed = installed else { return false }
+            return (0..<Int(count)).contains { index in
+                installed[index].identifier.map { String(cString: $0) } == "com.apple.MobileAsset.DDI"
+            }
+        }
+    }
+
+    private func syncInstallDDICryptex(directory: String) throws {
+        debugLog("[IdeviceGateway] installDDICryptex() called")
+        try verifyInitialized()
+        guard pairingFileType == .rppairing, let pairingFileData = self.pairingFileData else {
+            throw IdeviceGatewayError(.unsupportedOperation, reason: "DDI cryptex without a Remote Pairing file")
+        }
+        guard let deviceEndpointIp = deviceEndpointIp else {
+            throw IdeviceGatewayError(.deviceEndpointIpNotAvailable)
+        }
+
+        var assets: OpaquePointer? = nil
+        try throwIfFailed("Reading the DDI files", cryptex1_assets_load(directory, &assets))
+        defer { cryptex1_assets_free(assets) }
+
+        var tunnelPairing: OpaquePointer? = nil
+        try throwIfFailed("Reading the pairing file", pairingFileData.withUnsafeBytes { buf in
+            rp_pairing_file_from_bytes(buf.bindMemory(to: UInt8.self).baseAddress, UInt(buf.count), &tunnelPairing)
+        })
+        defer { rp_pairing_file_free(tunnelPairing) }
+
+        var tunnelAdapter: OpaquePointer? = nil
+        var tunnelHandshake: OpaquePointer? = nil
+        defer {
+            if let tunnelHandshake = tunnelHandshake { rsd_handshake_free(tunnelHandshake) }
+            if let tunnelAdapter = tunnelAdapter { adapter_free(tunnelAdapter) }
+        }
+        try withSockaddr(ip: deviceEndpointIp, port: getPort(for: .rppairing)) { sockaddrPtr, sockaddrLen in
+            try throwIfFailed("Connecting to the device", tunnel_create_rppairing_with_options(
+                sockaddrPtr,
+                sockaddrLen,
+                MinimuxerConstants.appName,
+                tunnelPairing,
+                false,
+                nil,
+                nil,
+                &tunnelAdapter,
+                &tunnelHandshake
+            ))
+        }
+
+        try throwIfFailed("Installing the DDI", cryptexd_install_ddi(tunnelAdapter, tunnelHandshake, assets, nil))
+        debugLog("[IdeviceGateway] installDDICryptex() succeeded")
+    }
+
+""" + A)
+A = "    public func mountDeveloperImage(image: Data, signature: Data) async throws {\n"
+r(W, A, """    public func isDDICryptexInstalled() async throws -> Bool {
+        try await withFFIDispatch {
+            try self.syncIsDDICryptexInstalled()
+        }
+    }
+
+    public func installDDICryptex(directory: String) async throws {
+        try await withFFIDispatch {
+            try self.syncInstallDDICryptex(directory: directory)
+        }
+    }
+
+""" + A)
+T = M + "Sources/Services/Mounter.swift"
+r(T, "import Foundation\n", "import Foundation\nimport CryptoKit\n")
+A = "        let isDDIMounted = try await self.gateway.isDDIMounted()\n"
+r(T, A, """        if #available(iOS 26.4, tvOS 26.4, macOS 26.4, *), gateway.pairingFileType == .rppairing {
+            return try await mountCryptex(dmgDocsPath: dmgDocsPath)
+        }
+
+""" + A)
+A = "    private func performMount(major: Int, iosVersion: String?, dmgDocsPath: String) async throws {\n"
+r(T, A, """    @available(iOS 26.4, tvOS 26.4, macOS 26.4, *)
+    private func mountCryptex(dmgDocsPath: String) async throws -> Bool {
+        if try await self.gateway.isDDICryptexInstalled() {
+            verboseLog("[minimuxer] mounter: DDI cryptex is already installed. Bypassing mount.")
+            return false
+        }
+
+        let dir = URL(fileURLWithPath: dmgDocsPath).appendingPathComponent("Cryptex", isDirectory: true)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        for file in MinimuxerConstants.ddiCryptexFiles {
+            try await fetchCryptexFile(name: file.name, sha256: file.sha256, into: dir)
+        }
+
+        try await self.gateway.installDDICryptex(directory: dir.path)
+        verboseLog("[minimuxer] DDI cryptex installed successfully")
+        return true
+    }
+
+    @available(iOS 26.4, tvOS 26.4, macOS 26.4, *)
+    private func fetchCryptexFile(name: String, sha256: String, into dir: URL) async throws {
+        func matches(_ data: Data) -> Bool {
+            SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined() == sha256
+        }
+
+        let localURL = dir.appendingPathComponent(name)
+        if let data = try? Data(contentsOf: localURL), matches(data) { return }
+
+        guard let url = URL(string: MinimuxerConstants.ddiCryptexBaseURL + name) else {
+            throw MinimuxerError.downloadImage("Invalid DDI URL for \\(name)")
+        }
+        verboseLog("[minimuxer] Downloading \\(name)...")
+        let data: Data
+        do {
+            data = try await URLSession.shared.data(from: url).0
+        } catch {
+            throw MinimuxerError.downloadImage("Failed to download \\(name): \\(error.localizedDescription)")
+        }
+        guard matches(data) else {
+            throw MinimuxerError.downloadImage("\\(name) does not match the expected checksum")
+        }
+        try data.write(to: localURL, options: .atomic)
+    }
+
+""" + A)
+A = "            try await self.gateway.isDDIMounted()\n"
+r(M + "Sources/MinimuxerImpl.swift", A, """            if #available(iOS 26.4, tvOS 26.4, macOS 26.4, *), (try? await self.gateway.isDDICryptexInstalled()) == true {
+                return true
+            }
+            return try await self.gateway.isDDIMounted()
+""")
+A = "@available(iOS 17.0, tvOS 17.0, *)\nprivate actor SplitRefresh\n"
+r(I, A, """@available(iOS 17.0, tvOS 17.0, *)
+struct MountDDIIntent: AppIntent, ForegroundContinuableIntent
+{
+    static var title: LocalizedStringResource = "재부팅 뒤 준비"
+    static var description = IntentDescription("폰을 껐다 켠 뒤 한 번 놓습니다. 이미 준비되어 있으면 바로 끝납니다.")
+    
+    func perform() async throws -> some IntentResult & ReturnsValue<String> & ProvidesDialog
+    {
+        var answer = "준비하지 못함: 시간이 오래 걸려 멈춤"
+        for await event in SplitRefresh.events(after: 27, work: { await SplitRefresh.mountDDI() })
+        {
+            if let event
+            {
+                answer = event
+                break
+            }
+            
+            do { try await self.requestToContinueInForeground() }
+            catch { break }
+        }
+        return .result(value: answer, dialog: "\\(answer)")
+    }
+}
+
+""" + A)
+A = "    static func updateDatabase(for batch: Batch) async\n"
+r(I, A, """    static func mountDDI() async -> String
+    {
+        do
+        {
+            let deadline = Date().addingTimeInterval(10)
+            while true
+            {
+                await minimuxer.network.refreshEndpoint()
+                guard case .failure(let error) = await minimuxer.core.isReady(withNetworkCheck: true) else { break }
+                guard Date() < deadline else { throw error }
+                try await Task.sleep(for: .milliseconds(300))
+            }
+            
+            guard minimuxer.core.pairingFileType == .rppairing else { return "준비하지 못함: Remote Pairing 짝 파일이 필요함" }
+            return try await minimuxer.core.mountDDI(docsPath: ddiMountPath) ? "준비 끝" : "이미 준비되어 있음"
+        }
+        catch MinimuxerError.noConnection
+        {
+            return "준비하지 못함: 와이파이에 연결되어 있지 않음"
+        }
+        catch MinimuxerError.noVPN, MinimuxerError.invalidVPN
+        {
+            return "준비하지 못함: LocalDevVPN이 연결되어 있지 않음"
+        }
+        catch MinimuxerError.mount(_, let reason), MinimuxerError.downloadImage(let reason)
+        {
+            return "준비하지 못함: \\(reason.prefix(200))"
+        }
+        catch
+        {
+            return "준비하지 못함: \\(self.reason(for: error))"
+        }
+    }
+    
+""" + A)
+r("AltStore/Intents/App Intents/AppShortcuts.swift", """                    shortTitle: "Install IPA",
+                    systemImageName: "square.and.arrow.down")
+""", """                    shortTitle: "Install IPA",
+                    systemImageName: "square.and.arrow.down")
+
+        AppShortcut(intent: MountDDIIntent(),
+                    phrases: [
+                        "Prepare \\(.applicationName) after restart",
+                    ],
+                    shortTitle: "재부팅 뒤 준비",
+                    systemImageName: "hammer")
+""")
+print("all 31 edits applied")
