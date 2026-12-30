@@ -1,0 +1,68 @@
+# Modified for personal use, 2026-12-30
+name: iCTRL
+options:
+  bundleIdPrefix: com.openminis
+  deploymentTarget:
+    iOS: "16.0"
+  xcodeVersion: "16.0"
+
+# Team and bundle-id prefix come from here, not from this file: each developer
+# has their own (see Config/Signing.xcconfig and Scripts/setup-signing.sh).
+configFiles:
+  Debug: Config/Signing.xcconfig
+  Release: Config/Signing.xcconfig
+
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+
+targets:
+  iCTRLUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - path: iCTRLUITests
+      - path: iCTRLKit
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: "$(ICTRL_BUNDLE_PREFIX).ictrl.uitests"
+        GENERATE_INFOPLIST_FILE: YES
+        CODE_SIGN_STYLE: Automatic
+        SWIFT_OBJC_BRIDGING_HEADER: iCTRLUITests/XCTestPrivate-Bridging-Header.h
+        # The server runs in THIS (runner) process, so the runner is the app that
+        # needs Local Network access. Declared here so the permission prompt has a
+        # rationale (raised via a LAN touch only when on Wi-Fi and remote is
+        # unreachable — skipped on cellular).
+        INFOPLIST_KEY_NSLocalNetworkUsageDescription: "Akasha Dive needs local network access."
+        TEST_HOST: ""
+    postBuildScripts:
+      - name: "Strip unnecessary XCTest frameworks"
+        script: |
+          RUNNER_APP="${BUILT_PRODUCTS_DIR}/iCTRLUITests-Runner.app"
+          echo "🔧 Stripping XCTest frameworks from Runner.app..."
+          rm -rf "${RUNNER_APP}/Frameworks/XCTAutomationSupport.framework"
+          rm -rf "${RUNNER_APP}/Frameworks/XCTest.framework"
+          rm -rf "${RUNNER_APP}/Frameworks/XCTestCore.framework"
+          rm -rf "${RUNNER_APP}/Frameworks/XCTestSupport.framework"
+          rm -rf "${RUNNER_APP}/Frameworks/XCUIAutomation.framework"
+          rm -rf "${RUNNER_APP}/Frameworks/XCUnit.framework"
+          rm -rf "${RUNNER_APP}/Frameworks/Testing.framework"
+          rm -f  "${RUNNER_APP}/Frameworks/libXCTestSwiftSupport.dylib"
+          rmdir  "${RUNNER_APP}/Frameworks" 2>/dev/null || true
+          echo "✅ Frameworks stripped"
+
+schemes:
+  iCTRL:
+    build:
+      targets:
+        iCTRLUITests: [test]
+    test:
+      targets:
+        - iCTRLUITests
+      testPlans: []
+      # testStartServer is one test that runs for hours and always ends killed,
+      # i.e. "failed" — so XCTest's default screen recording (30fps H.264 in
+      # testmanagerd's tmp, kept on failure) piled up as tens of GB of "System
+      # Data" on the phone. The server takes its own frames; record nothing.
+      preferredScreenCaptureFormat: screenshots
+      captureScreenshotsAutomatically: false
