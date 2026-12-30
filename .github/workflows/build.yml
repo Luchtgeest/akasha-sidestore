@@ -11,7 +11,7 @@ env:
   LIB: SideStore/Dependencies/minimuxer/IDevice.xcframework
 jobs:
   build:
-    name: SideStore Personal V1.1
+    name: SideStore Personal V1.2
     runs-on: xcode-27
     timeout-minutes: 90
     steps:
@@ -35,7 +35,7 @@ jobs:
         id: lib
         with:
           path: ${{ env.LIB }}
-          key: idevice-3e55c84-1
+          key: idevice-3e55c84-2
       - uses: actions/checkout@v7
         if: steps.lib.outputs.cache-hit != 'true'
         with: {repository: SideStore/idevice, ref: 3e55c8486b2057e40c1f74aaaa1155c82341cf76, path: idevice, persist-credentials: false}
@@ -43,6 +43,7 @@ jobs:
         if: steps.lib.outputs.cache-hit != 'true'
         working-directory: idevice/ffi
         run: |
+          python3 ../../ours/lib.py ..
           command -v rustup || { brew install rustup; echo "$(brew --prefix rustup)/bin" >> "$GITHUB_PATH"; export PATH="$(brew --prefix rustup)/bin:$PATH"; }
           rustup toolchain install 1.100.1 --profile minimal --target aarch64-apple-ios
           export RUSTUP_TOOLCHAIN=1.100.1
@@ -61,7 +62,7 @@ jobs:
         if: steps.lib.outputs.cache-hit != 'true'
         with:
           path: ${{ env.LIB }}
-          key: idevice-3e55c84-1
+          key: idevice-3e55c84-2
       - run: brew install ldid xcbeautify
       - name: build
         working-directory: SideStore
@@ -77,13 +78,20 @@ jobs:
           for n in PrepareRefreshIntent InstallRefreshIntent MountDDIIntent RefreshAllAppsIntent; do
             grep -rq "$n" u/Payload/*.app/Metadata.appintents || no "$n"
           done
-          grep -rqa com.apple.MobileAsset.DDI u/Payload || no "V1.1"
-          for p in u/Payload/*.app; do for k in CFBundleIdentifier CFBundleName CFBundleShortVersionString; do /usr/libexec/PlistBuddy -c "Print :$k" "$p/Info.plist"; done; done
-          mv SideStore.ipa "../SideStore Personal V1.1.ipa"
-          shasum -a 256 "../SideStore Personal V1.1.ipa"
+          grep -rqa com.apple.MobileAsset.DDI u/Payload || no "V1.2"
+          grep -rqa "https://gs.apple.com/TSS" u/Payload || no "V1.2 part 1"
+          ! grep -rqa "http://gs.apple.com" u/Payload || no "V1.2 part 2"
+          find u/Payload \( -name '*.app' -o -name '*.appex' -o -name '*.framework' \) -type d | while read -r p; do
+            echo "== ${p#u/Payload/}"
+            for k in CFBundleIdentifier CFBundleName CFBundleShortVersionString MinimumOSVersion NSExtension:NSExtensionPointIdentifier; do /usr/libexec/PlistBuddy -c "Print :$k" "$p/Info.plist" 2>/dev/null || true; done
+            codesign -dv "$p" 2>&1 | grep -E "^(Identifier|Signature|TeamIdentifier)" || true
+          done
+          test -z "$(find u/Payload -name '*.mobileprovision')" || no "profile"
+          mv SideStore.ipa "../SideStore Personal V1.2.ipa"
+          shasum -a 256 "../SideStore Personal V1.2.ipa"
       - uses: actions/upload-artifact@v7
         with:
-          name: SideStore Personal V1.1
-          path: SideStore Personal V1.1.ipa
+          name: SideStore Personal V1.2
+          path: SideStore Personal V1.2.ipa
           if-no-files-found: error
           retention-days: 3

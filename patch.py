@@ -1,4 +1,4 @@
-"""SideStore Personal V1.1. Modified for personal use, 2026-12-30. Usage: patch.py <SideStore root>"""
+"""SideStore Personal V1.2. Modified for personal use, 2026-12-30. Usage: patch.py <SideStore root>"""
 import sys, pathlib
 R = pathlib.Path(sys.argv[1])
 def r(p, a, b):
@@ -628,7 +628,7 @@ r(I, A, """    static func mountDDI() async -> String
         }
         catch MinimuxerError.noVPN, MinimuxerError.invalidVPN
         {
-            return "준비하지 못함: LocalDevVPN이 연결되어 있지 않음"
+            return "준비하지 못함: 기기 연결용 VPN(LocalDevVPN·Clash Mi)이 꺼져 있음"
         }
         catch MinimuxerError.mount(_, let reason), MinimuxerError.downloadImage(let reason)
         {
