@@ -94,7 +94,7 @@ static void later(NSTimeInterval s, void (^f)(void)) { dispatch_after(dispatch_t
 /// Did not start: stay here and say what to do.
 + (void)stop:(NSString *)why store:(BOOL)store {
     [sScene fold]; sScene.line = [NSString stringWithFormat:@"%@ %@", sScene.words.trouble, why]; NSArray<NSString *> *t = store ? @[kDiveStore, kDiveLook] : @[kDiveLook];
-    [sScene buttons:t tap:^(NSInteger i) { [self open:store && i == 0 ? @[@"sidestore://"] : @[@"akashadive://look", @"akashaconsole://dive"]]; }];
+    [sScene buttons:t tap:^(NSInteger i) { [self open:store && i == 0 ? @[@"shortcuts://run-shortcut?name=%EB%8B%A4%EC%9D%B4%EB%B8%8C%20%EC%BC%9C%EA%B8%B0", @"sidestore://"] : @[@"akashadive://look", @"akashaconsole://dive"]]; }];
 }
 + (void)open:(NSArray<NSString *> *)urls {
     if (!urls.count) { sScene.line = kDiveNoApp; return; }

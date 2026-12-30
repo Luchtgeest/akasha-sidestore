@@ -2,13 +2,13 @@
 #import "DiveWords.h"
 
 NSString *const kDiveSlow = @"처음 켤 때는 조금 걸려요. 아이폰이 암호를 물으면 넣어 주세요.";
-NSString *const kDiveNoTools = @"와이파이에서 사이드스토어를 열어 도구 묶음을 올려 주세요.";
+NSString *const kDiveNoTools = @"폰을 껐다 켠 뒤라 준비가 필요해요. 와이파이에서 아래 단추를 눌러 주세요.";
 NSString *const kDiveStuck = @"앱을 위로 밀어 끈 다음 다시 눌러 주세요.";
 NSString *const kDiveNoServer = @"시험 서버가 켜지지 않았어요. 앱을 위로 밀어 끈 다음 다시 눌러 주세요.";
 NSString *const kDiveNoAnswer = @"아이폰이 자동 조작을 아직 허락하지 않았어요. 암호를 물으면 넣고 다시 눌러 주세요.";
 NSString *const kDiveNoConsole = @"켜졌지만 콘솔 앱을 못 열었어요. 홈 화면에서 Akasha Console을 눌러 주세요.";
 NSString *const kDiveNoApp = @"앱을 못 열었어요. 홈 화면에서 눌러 주세요.";
-NSString *const kDiveStore = @"사이드스토어 열기";
+NSString *const kDiveStore = @"다이브 켜기";
 NSString *const kDiveLook = @"손 없이 다이브 보기";
 
 /// The last line of "job" goes with the hour.
