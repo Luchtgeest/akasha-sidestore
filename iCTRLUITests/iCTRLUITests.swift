@@ -2080,7 +2080,7 @@ final class iCTRLUITests: XCTestCase, UNUserNotificationCenterDelegate {
     }
 
     private func setActions(_ on: Bool) {
-        ActionSwitch.shared.set(on)
+        ActionSwitch.shared.keep(on)
         Self.logBuffer.append(on ? "👆 Actions allowed from the phone" : "👀 Read-only")
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
             guard let self = self else { return }

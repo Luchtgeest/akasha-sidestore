@@ -39,7 +39,10 @@ enum TailnetGate {
 final class ActionSwitch {
     static let shared = ActionSwitch()
     private let lock = NSLock()
-    private var on = false
+    /// Kept until the owner turns it off on the phone; `keep` is called only from there (or to turn it off).
+    private static let key = "diveActionsOn"
+    private var on = UserDefaults.standard.bool(forKey: key)
+    func keep(_ value: Bool) { UserDefaults.standard.set(value, forKey: Self.key); set(value) }
 
     var allowed: Bool { lock.lock(); defer { lock.unlock() }; return on }
     func set(_ value: Bool) { lock.lock(); on = value; lock.unlock() }
