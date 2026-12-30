@@ -2,7 +2,8 @@
 #import "DiveWords.h"
 
 NSString *const kDiveSlow = @"처음 켤 때는 조금 걸려요. 아이폰이 암호를 물으면 넣어 주세요.";
-NSString *const kDiveNoTools = @"폰을 껐다 켠 뒤라 준비가 필요해요. 와이파이에서 아래 단추를 눌러 주세요.";
+NSString *const kDiveNoTools = @"저절로 켜 봤지만 안 됐어요. 와이파이에서 아래 단추를 눌러 주세요.";
+NSString *const kDiveAgain = @"다시 켜는 중이에요. 아이폰이 암호를 물으면 넣어 주세요.";
 NSString *const kDiveStuck = @"앱을 위로 밀어 끈 다음 다시 눌러 주세요.";
 NSString *const kDiveNoServer = @"시험 서버가 켜지지 않았어요. 앱을 위로 밀어 끈 다음 다시 눌러 주세요.";
 NSString *const kDiveNoAnswer = @"아이폰이 자동 조작을 아직 허락하지 않았어요. 암호를 물으면 넣고 다시 눌러 주세요.";

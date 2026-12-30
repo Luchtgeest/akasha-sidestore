@@ -362,6 +362,8 @@ final class iCTRLUITests: XCTestCase, UNUserNotificationCenterDelegate {
         server?.stop()
         server = nil
         actionHandler = nil
+        // A process whose run is over can never start another: end it, so that the next tap on the icon is a fresh start.
+        if handReady { DispatchQueue.global().asyncAfter(deadline: .now() + 1.5) { exit(0) } }
     }
 
     func testStartServer() throws {
@@ -547,12 +549,37 @@ final class iCTRLUITests: XCTestCase, UNUserNotificationCenterDelegate {
 
     private func tellFront(_ why: String = "") {
         NotificationCenter.default.post(name: Notification.Name("DiveHandState"), object: nil,
-                                        userInfo: ["up": handReady && server?.isRunning == true, "m5": Self.calledLately, "why": why])
+                                        userInfo: ["up": handReady && server?.isRunning == true && why != "gone" && why != "wait", "m5": Self.calledLately, "why": why])
+    }
+
+    /// Whether testmanagerd still answers this run. The volume buttons end automation without ending the process, and
+    /// nothing tells the runner. nil = cannot say (this OS never answered the probe).
+    private static var probeWorks = false
+    private static func probe() -> Bool {
+        var got = false
+        _ = ObjCException.catching {
+            guard let c = NSClassFromString("XCTImageEncoding") as? NSObject.Type else { return }
+            var why: NSString?
+            guard let e = ObjCException.makeImageEncoding(c, uti: "public.jpeg", quality: 0.1, diagnosis: &why) else { return }
+            got = ObjCException.daemonScreenshot(withEncoding: e, timeout: 1.5, why: &why) != nil
+        }
+        return got
+    }
+
+    /// The icon was tapped. Say "up" only after the daemon answered; two misses in a row mean automation is gone.
+    private func answerFront() {
+        guard handReady, Self.probeWorks else { tellFront(); return }
+        tellFront("wait")
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            let alive = Self.probe() || Self.probe()
+            if !alive { Self.logBuffer.append("🫥 automation was stopped — starting over") }
+            DispatchQueue.main.async { self?.tellFront(alive ? "" : "gone") }
+        }
     }
 
     private func listenToFront() {
         let nc = NotificationCenter.default
-        nc.addObserver(forName: Notification.Name("DiveFrontAsk"), object: nil, queue: nil) { [weak self] _ in self?.tellFront() }
+        nc.addObserver(forName: Notification.Name("DiveFrontAsk"), object: nil, queue: nil) { [weak self] _ in self?.answerFront() }
         nc.addObserver(forName: Notification.Name("DiveFrontGo"), object: nil, queue: nil) { [weak self] n in
             let s = { (k: String) in n.userInfo?[k] as? String ?? "" }
             self?.openConsole(s("lines"), name: s("name"), set: s("set"), long: s("long") == "1")
@@ -572,6 +599,7 @@ final class iCTRLUITests: XCTestCase, UNUserNotificationCenterDelegate {
         let deadline = Date().addingTimeInterval(3)
         while server?.isRunning != true, Date() < deadline { RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.05)) }
         handReady = true
+        DispatchQueue.global(qos: .utility).async { Self.probeWorks = Self.probe() }
         guard server?.isRunning == true else { tellFront("server"); return }
         tellFront()
         let front = UIApplication.shared.connectedScenes.contains { $0.activationState == .foregroundActive || $0.activationState == .foregroundInactive }

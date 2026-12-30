@@ -1,4 +1,4 @@
-# Dive Personal V1.1
+# Dive Personal V1.2
 
 A personal, unofficial build of [iCTRL](https://github.com/OpenMinis/ictrl). Not affiliated with the iCTRL author, no support.
 

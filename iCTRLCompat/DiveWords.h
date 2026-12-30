@@ -22,6 +22,6 @@ NS_ASSUME_NONNULL_BEGIN
 @end
 
 // Without a check mark
-extern NSString *const kDiveSlow, *const kDiveNoTools, *const kDiveStuck, *const kDiveNoServer, *const kDiveNoAnswer, *const kDiveNoConsole, *const kDiveNoApp, *const kDiveStore, *const kDiveLook;
+extern NSString *const kDiveSlow, *const kDiveNoTools, *const kDiveStuck, *const kDiveAgain, *const kDiveNoServer, *const kDiveNoAnswer, *const kDiveNoConsole, *const kDiveNoApp, *const kDiveStore, *const kDiveLook;
 
 NS_ASSUME_NONNULL_END
