@@ -296,11 +296,15 @@ static void swizzled_setDelegate(id self, SEL _cmd, id<UIApplicationDelegate> de
 
 /// Poll until nothing is covering us, then suspend once.
 ///
+/// The first look comes after 6 s: a normal start is through by then and the scene stays in front;
+/// only a start that hangs is released this way.
+///
 /// 60 x 0.5s = 30s, budgeted for a person typing a passcode rather than machine
 /// latency. Giving up leaves the runner in front — a stall the user can clear,
 /// which is much cheaper than a launch that dies.
 + (void)attemptEarlyBackgroundingWithRetriesRemaining:(NSInteger)retries {
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.5 * NSEC_PER_SEC)),
+    double wait = retries == 60 ? 6.0 : 0.5;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(wait * NSEC_PER_SEC)),
                    dispatch_get_main_queue(), ^{
         if (sSetUpEntered || sTestStarted) {
             earlyLog(@"🏠 early-background skipped — bootstrap already progressed");

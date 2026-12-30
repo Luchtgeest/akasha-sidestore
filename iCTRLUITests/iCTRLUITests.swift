@@ -487,6 +487,7 @@ final class iCTRLUITests: XCTestCase, UNUserNotificationCenterDelegate {
         }
 
         // If launched via ictrl://start?callback=..., jump back to the caller now.
+        listenToFront()
         handlePendingCallbackIfAny()
 
         // Background the runner now that the server is listening.
@@ -501,7 +502,7 @@ final class iCTRLUITests: XCTestCase, UNUserNotificationCenterDelegate {
         // curtail the startup work still to be done. A foreground runner gets
         // killed after a while and its UI is an empty XCTest shell, so there is
         // nothing lost by stepping aside once there is something to serve.
-        backgroundSelfNow()
+        handOver()
 
         Self.logBuffer.append("🔁 entering run loop (keepRunning=\(keepRunning))")
         // WDA-style run loop: block on distantFuture instead of a 0.2s poll. The
@@ -528,6 +529,74 @@ final class iCTRLUITests: XCTestCase, UNUserNotificationCenterDelegate {
         // Only reached when keepRunning was set false (stop_server / notification /
         // config restart). If we ever get here unexpectedly, the log shows it.
         Self.logBuffer.append("🔁 run loop exited (keepRunning=false)")
+    }
+
+    // MARK: - The scene and the hand-over (see iCTRLCompat/DiveFront.m)
+
+    /// Automation really works (not just: the listener is open).
+    private var handReady = false
+    private var handing = false
+    private static var lastCallAt = Date.distantPast
+    private static var lastURLAt = Date.distantPast
+    private static let launchedAt = Date()
+
+    /// Called for every authenticated call, on any thread.
+    private static let callLock = NSLock()
+    private static func noteCall() { callLock.lock(); lastCallAt = Date(); callLock.unlock() }
+    private static var calledLately: Bool { callLock.lock(); defer { callLock.unlock() }; return Date().timeIntervalSince(lastCallAt) < 120 }
+
+    private func tellFront(_ why: String = "") {
+        NotificationCenter.default.post(name: Notification.Name("DiveHandState"), object: nil,
+                                        userInfo: ["up": handReady && server?.isRunning == true, "m5": Self.calledLately, "why": why])
+    }
+
+    private func listenToFront() {
+        let nc = NotificationCenter.default
+        nc.addObserver(forName: Notification.Name("DiveFrontAsk"), object: nil, queue: nil) { [weak self] _ in self?.tellFront() }
+        nc.addObserver(forName: Notification.Name("DiveFrontGo"), object: nil, queue: nil) { [weak self] n in
+            let s = { (k: String) in n.userInfo?[k] as? String ?? "" }
+            self?.openConsole(s("lines"), name: s("name"), set: s("set"), long: s("long") == "1")
+        }
+    }
+
+    /// After the listener is up: in front (the icon was tapped) the scene finishes and hands over; already in the
+    /// back, open the other app from here if the tap was just now. Anything else steps aside as before.
+    private func handOver() {
+        // The same wait as before: leaving while iOS asks for the passcode cancels the authorization.
+        guard waitUntilTestable(timeout: 30) else {
+            Self.logBuffer.append("🏠 hand-over skipped — XCTest never became testable")
+            tellFront("answer")
+            return
+        }
+        // start() reports through onStateChange a moment later.
+        let deadline = Date().addingTimeInterval(3)
+        while server?.isRunning != true, Date() < deadline { RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.05)) }
+        handReady = true
+        guard server?.isRunning == true else { tellFront("server"); return }
+        tellFront()
+        let front = UIApplication.shared.connectedScenes.contains { $0.activationState == .foregroundActive || $0.activationState == .foregroundInactive }
+        if Date().timeIntervalSince(Self.lastURLAt) < 15 { if front { backgroundSelfNow() }; return }      // a caller is being answered
+        if !front, Date().timeIntervalSince(Self.launchedAt) < 60 { openConsole("") }
+    }
+
+    /// Show the other app's screen. The URL only opens a screen; `lines` repeats what is on the picture.
+    private func openConsole(_ lines: String, name: String = "", set: String = "", long: Bool = false) {
+        guard !handing, Date().timeIntervalSince(Self.lastURLAt) > 15 else { return }
+        handing = true
+        let l = String(lines.filter { "012a".contains($0) }.prefix(3))
+        let key = { (s: String) in String(s.filter { $0.isASCII && $0.isLetter }.prefix(4)) }
+        let urls = ["akashadive://hand?l=\(l)&n=\(key(name))&s=\(key(set))&p=\(long ? 1 : 0)", "akashaconsole://dive"].compactMap { URL(string: $0) }
+        // Off the main thread: opening waits for the daemon (see openCallback).
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            let ok = urls.contains { ForegroundApp.open($0) }
+            Self.logBuffer.append(ok ? "🏠 handed over" : "🏠 hand-over failed — the other app did not open")
+            DispatchQueue.main.async {
+                self?.handing = false
+                NotificationCenter.default.post(name: Notification.Name("DiveHandWent"), object: nil, userInfo: ["ok": ok])
+                // Staying in front gets the runner killed after a while: step aside once the words can be read.
+                if !ok { DispatchQueue.main.asyncAfter(deadline: .now() + 6) { self?.backgroundSelfNow() } }
+            }
+        }
     }
 
     /// Step out of the foreground via -[UIApplication suspend].
@@ -644,6 +713,7 @@ final class iCTRLUITests: XCTestCase, UNUserNotificationCenterDelegate {
     }
 
     private func handleOneURL(_ url: URL) {
+        Self.lastURLAt = Date()
         Self.logBuffer.append("🔗 handling \(url.scheme ?? "")://\(url.host ?? "")")
         let comps = URLComponents(url: url, resolvingAgainstBaseURL: false)
         let items = comps?.queryItems ?? []
@@ -1199,6 +1269,7 @@ final class iCTRLUITests: XCTestCase, UNUserNotificationCenterDelegate {
             }
         }
         srv.onRPCRequest = { [weak self] method, params, completion in
+            Self.noteCall()
             guard let self = self else {
                 completion(nil, .internalError)
                 return
@@ -1450,6 +1521,10 @@ final class iCTRLUITests: XCTestCase, UNUserNotificationCenterDelegate {
         var clearedSessions = 0
         var revokedSession: String?
 
+        for (key, store) in [("intro_name", "diveIntroName"), ("intro_set", "diveIntroSet"), ("intro_own", "diveIntroOwn")] {
+            if let v = params?[key]?.stringValue { UserDefaults.standard.set(String(v.prefix(200)), forKey: store) }
+        }
+
         if params?["allow_actions"]?.boolValue == false, ActionSwitch.shared.allowed { setActions(false) }
 
         // Revoke a specific session by id.
@@ -1584,6 +1659,8 @@ final class iCTRLUITests: XCTestCase, UNUserNotificationCenterDelegate {
             "actions_allowed": .bool(ActionSwitch.shared.allowed),
             "call_boot": .string(CallLedger.shared.boot),
             "listen_port": .int(Int(newPort)),
+            "intro_name": .string(UserDefaults.standard.string(forKey: "diveIntroName") ?? ""),
+            "intro_set": .string(UserDefaults.standard.string(forKey: "diveIntroSet") ?? ""),
             "address": .string("\(address):\(newPort)"),
             "lan_addresses": .array(allReachableAddresses().map {
                 .object(["label": .string($0.label), "address": .string($0.address)])

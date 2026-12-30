@@ -128,8 +128,9 @@ ipa: build
 	mkdir -p "$$APP/Frameworks"; \
 	xcrun -sdk iphoneos clang -dynamiclib -arch arm64 -isysroot "$$SDK" \
 		-mios-version-min=16.0 -install_name "@rpath/libXCTCompatShim.dylib" \
-		-framework Foundation -o "$$APP/Frameworks/libXCTCompatShim.dylib" \
-		iCTRLCompat/XCTCompatShim.m; \
+		-fobjc-arc -framework Foundation -framework UIKit -framework QuartzCore \
+		-o "$$APP/Frameworks/libXCTCompatShim.dylib" \
+		iCTRLCompat/XCTCompatShim.m iCTRLCompat/DiveFront.m iCTRLCompat/DiveScene.m iCTRLCompat/DiveWords.m; \
 	BIN="$$APP/$(RUNNER_BIN)"; TMP="$$BIN.patching"; \
 	cp "$$BIN" "$$TMP"; \
 	trap 'rm -f "$$TMP"' EXIT; \
@@ -139,6 +140,7 @@ ipa: build
 		'_OBJC_CLASS_$$_XCTCommandLineToolHelper' "$$ORD"; \
 	python3 Scripts/retarget-undef-symbol.py "$$TMP" \
 		'_OBJC_CLASS_$$_XCTCommandLineToolHelper' libXCTCompatShim; \
+	python3 Scripts/weaken-dylib.py "$$TMP"; \
 	mv "$$TMP" "$$BIN"
 	@echo "🧹 Removing dSYM debug symbols from the app..."
 	@# build-for-testing embeds a .dSYM inside the app; it is debug-symbol data,
@@ -155,8 +157,12 @@ ipa: build
 	@echo "🏷  Setting the name and version..."
 	@set -e; PLIST="$(BUILD_DIR)/$(RUNNER_APP)/Info.plist"; \
 	plutil -replace CFBundleDisplayName -string "Akasha Dive" "$$PLIST"; \
-	plutil -replace CFBundleShortVersionString -string 1.0 "$$PLIST"; \
-	plutil -replace CFBundleVersion -string 1.0 "$$PLIST"
+	plutil -replace CFBundleShortVersionString -string 1.1 "$$PLIST"; \
+	plutil -replace CFBundleVersion -string 1.1 "$$PLIST"
+	@# Without a launch screen iOS shows the runner in a 320x480 box.
+	@set -e; PLIST="$(BUILD_DIR)/$(RUNNER_APP)/Info.plist"; \
+	plutil -replace UILaunchScreen -json '{}' "$$PLIST"; \
+	plutil -replace UIUserInterfaceStyle -string Dark "$$PLIST"
 	@echo "📡 Declaring the nearby Bonjour service type..."
 	@# Advertising _ictrl._tcp (nearby discovery) fails with NoAuth unless the
 	@# app declares the type. Only the nearby listener depends on it.

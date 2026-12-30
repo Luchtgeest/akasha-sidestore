@@ -1,7 +1,7 @@
 name: build
 on:
   push:
-    branches: [personal/dive-v1.0]
+    branches: [personal/dive-v1.1]
 permissions:
   contents: read
 concurrency:
@@ -9,7 +9,7 @@ concurrency:
   cancel-in-progress: true
 jobs:
   build:
-    name: Dive Personal V1.0
+    name: Dive Personal V1.1
     runs-on: xcode-27
     timeout-minutes: 30
     steps:
@@ -39,9 +39,14 @@ jobs:
           test "$(ls "$APP/PlugIns")" = iCTRLUITests.xctest || no "plugins"
           test -z "$(find "$APP" -name '*.appex' -o -name '*.mobileprovision')" || no "extra files"
           test "$(get CFBundleDisplayName "$APP")" = "Akasha Dive" || no "name"
-          test "$(get CFBundleShortVersionString "$APP")" = 1.0 || no "version"
+          test "$(get CFBundleShortVersionString "$APP")" = 1.1 || no "version"
           test "$(get CFBundleIdentifier "$XCT")" = "$(get CFBundleIdentifier "$APP").iCTRLUITests" || no "bundle id"
           get CFBundleVersion "$XCT"
+          get UILaunchScreen "$APP" > /dev/null || no "launch screen"
+          strings -a "$APP/Frameworks/libXCTCompatShim.dylib" | grep -q DiveFrontGo || no "scene"
+          otool -l "$APP/iCTRLUITests-Runner" | grep -A2 -E "LC_LOAD(_WEAK)?_DYLIB" | grep -E "cmd |name " | paste - - | grep -iE "XCTest|XCUI|XCUnit|Testing" | tee "$W/weak.txt"
+          if grep -v LC_LOAD_WEAK_DYLIB "$W/weak.txt" | grep -q .; then no "hard link"; fi
+          nm -mu "$APP/iCTRLUITests-Runner" | grep -iE "XCTest|XCUI|XCUnit|Testing" || true
           strings -a "$BIN" > "$W/s.txt"
           grep -q dive_tailnet_only "$W/s.txt" || no "features"
           if grep -q itunes.apple.com "$W/s.txt"; then no "address"; fi
@@ -49,11 +54,11 @@ jobs:
           codesign --verify --deep --strict "$APP"
           lipo -archs "$BIN"
           otool -l "$BIN" | grep -A4 LC_BUILD_VERSION
-          mv release/iCTRLUITests-Runner.ipa "Dive Personal V1.0.ipa"
-          shasum -a 256 "Dive Personal V1.0.ipa"
+          mv release/iCTRLUITests-Runner.ipa "Dive Personal V1.1.ipa"
+          shasum -a 256 "Dive Personal V1.1.ipa"
       - uses: actions/upload-artifact@v7
         with:
-          name: Dive Personal V1.0
-          path: Dive Personal V1.0.ipa
+          name: Dive Personal V1.1
+          path: Dive Personal V1.1.ipa
           if-no-files-found: error
           retention-days: 3

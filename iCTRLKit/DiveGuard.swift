@@ -49,7 +49,8 @@ final class ActionSwitch {
         "page_source", "view_tree", "ui_tree", "find_element", "screen_text", "ocr", "screenshot",
         "list_apps", "installed_apps", "resolve_app", "search_app", "search_apps",
     ]
-    private static let narrowingConfig: Set<String> = ["stop_server", "clear_sessions", "revoke_session_id"]
+    private static let narrowingConfig: Set<String> = ["stop_server", "clear_sessions", "revoke_session_id",
+                                                      "intro_name", "intro_set", "intro_own"]      // words on the start screen, nothing else
 
     static func isAction(_ method: String) -> Bool { !readMethods.contains(method) }
 
