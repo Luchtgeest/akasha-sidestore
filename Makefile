@@ -157,8 +157,8 @@ ipa: build
 	@echo "🏷  Setting the name and version..."
 	@set -e; PLIST="$(BUILD_DIR)/$(RUNNER_APP)/Info.plist"; \
 	plutil -replace CFBundleDisplayName -string "Akasha Dive" "$$PLIST"; \
-	plutil -replace CFBundleShortVersionString -string 1.2 "$$PLIST"; \
-	plutil -replace CFBundleVersion -string 1.2 "$$PLIST"
+	plutil -replace CFBundleShortVersionString -string 1.3 "$$PLIST"; \
+	plutil -replace CFBundleVersion -string 1.3 "$$PLIST"
 	@# Without a launch screen iOS shows the runner in a 320x480 box.
 	@set -e; PLIST="$(BUILD_DIR)/$(RUNNER_APP)/Info.plist"; \
 	plutil -replace UILaunchScreen -json '{}' "$$PLIST"; \

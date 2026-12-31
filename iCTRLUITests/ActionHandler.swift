@@ -609,7 +609,7 @@ class ActionHandler {
         let request = VNRecognizeTextRequest()
         request.recognitionLevel = .accurate
         request.usesLanguageCorrection = false
-        request.recognitionLanguages = ["zh-Hans", "zh-Hant", "en-US"]
+        request.recognitionLanguages = ["ko-KR", "en-US"]
         do { try VNImageRequestHandler(cgImage: cg, orientation: .up, options: [:]).perform([request]) } catch { return [] }
         return (request.results ?? []).compactMap { obs in
             guard let top = obs.topCandidates(1).first, top.confidence >= 0.3 else { return nil }
@@ -4436,7 +4436,7 @@ class ActionHandler {
         // rather than waiting out another tree timeout first.
         var grownSkip = false
         var visibleCellsRead: (cells: Int, rows: Int)?
-        if let bid = inspectedBundleId, (treeCost[bid] ?? 0) >= 99, nowMonotonic - treeCostAt < 20 {
+        if let bid = inspectedBundleId, (treeCost[bid] ?? 0) >= 99, nowMonotonic - treeCostAt < 60 {
             fetchMs = 99_000
         } else if cmd.visibleOnly == true, !filter.active, cmd.maxChildren.map({ $0 <= 100 }) ?? true,
                   let bid = inspectedBundleId, (grownTree[bid].map { nowMonotonic - $0 < 300 } ?? false) || (heavyList[bid].map { nowMonotonic - $0 < 300 } ?? false),
@@ -7923,7 +7923,7 @@ class ActionHandler {
         let request = VNRecognizeTextRequest()
         request.recognitionLevel = fast ? .fast : .accurate
         request.usesLanguageCorrection = false
-        request.recognitionLanguages = ["zh-Hans", "zh-Hant", "en-US"]
+        request.recognitionLanguages = ["ko-KR", "en-US"]
         if let q = query, !q.isEmpty { request.customWords = [q] }
         let handler = VNImageRequestHandler(cgImage: cg, orientation: .up, options: [:])
         do { try handler.perform([request]) } catch { return nil }
@@ -7983,9 +7983,9 @@ class ActionHandler {
         let request = VNRecognizeTextRequest()
         request.recognitionLevel = (cmd.matchMode == "fast") ? .fast : .accurate
         request.usesLanguageCorrection = false
-        // Chinese first: the lists this exists for are Chinese apps, and Vision
+        // Korean first, and Vision
         // weights by order. Latin stays in so mixed UI still reads.
-        request.recognitionLanguages = ["zh-Hans", "zh-Hant", "en-US"]
+        request.recognitionLanguages = ["ko-KR", "en-US"]
         if let q = cmd.elementId, !q.isEmpty { request.customWords = [q] }
 
         let handler = VNImageRequestHandler(cgImage: cg, orientation: .up, options: [:])
