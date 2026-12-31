@@ -2754,6 +2754,7 @@ class ActionHandler {
     /// Because of that we use this only for a SOFT warning, never to block typing.
     private func hasKeyboardFocus() -> Bool {
         let bid = resolveForegroundBundleId()
+        if let bid, ForegroundApp.isQuiet(bid) { return false }
         let target: XCUIApplication = bid.map { XCUIApplication(bundleIdentifier: $0) } ?? app
         if target.keyboards.count > 0 { return true }
         if app.keyboards.count > 0 { return true }
@@ -3007,7 +3008,7 @@ class ActionHandler {
     /// a custom control that never reports hasKeyboardFocus, and nil there means
     /// "unknown", NOT "empty" — callers must not treat the two the same.
     private func focusedFieldValue() -> String? {
-        guard let bid = resolveForegroundBundleId() else { return nil }
+        guard let bid = resolveForegroundBundleId(), !ForegroundApp.isQuiet(bid) else { return nil }
         let target = XCUIApplication(bundleIdentifier: bid)
         // One query over the three field types and one snapshot of the match:
         // a single walk of the app. Probing each type with exists + value +
@@ -3095,7 +3096,7 @@ class ActionHandler {
     /// keystroke threw — callers then need a fallback, since a false negative
     /// here means the field is still full.
     private func selectAllInFocusedField() -> Bool {
-        guard let bid = resolveForegroundBundleId() else { return false }
+        guard let bid = resolveForegroundBundleId(), !ForegroundApp.isQuiet(bid) else { return false }
         let target = XCUIApplication(bundleIdentifier: bid)
         // One query over every text-input type (one walk, not one per type).
         let types = [XCUIElement.ElementType.textField, .secureTextField, .searchField, .textView].map { $0.rawValue }
@@ -4436,7 +4437,7 @@ class ActionHandler {
         // rather than waiting out another tree timeout first.
         var grownSkip = false
         var visibleCellsRead: (cells: Int, rows: Int)?
-        if let bid = inspectedBundleId, (treeCost[bid] ?? 0) >= 99, nowMonotonic - treeCostAt < 60 {
+        if let bid = inspectedBundleId, ForegroundApp.isQuiet(bid) || (treeCost[bid] ?? 0) >= 99 && nowMonotonic - treeCostAt < 60 {
             fetchMs = 99_000
         } else if cmd.visibleOnly == true, !filter.active, cmd.maxChildren.map({ $0 <= 100 }) ?? true,
                   let bid = inspectedBundleId, (grownTree[bid].map { nowMonotonic - $0 < 300 } ?? false) || (heavyList[bid].map { nowMonotonic - $0 < 300 } ?? false),
@@ -6192,7 +6193,7 @@ class ActionHandler {
         // A tree read just measured at 3s+ can't fit several screens in the
         // budget: collect would wait out a failing read before going to OCR,
         // past its call limit.
-        var useOCR = source == "ocr" || (source == "auto" && (treeCost[bid] ?? 0) >= 3 && nowMonotonic - treeCostAt < 20)
+        var useOCR = source == "ocr" || (source == "auto" && (ForegroundApp.isQuiet(bid) || (treeCost[bid] ?? 0) >= 3 && nowMonotonic - treeCostAt < 20))
             || (source == "auto" && collectPrefersOCR[bid].map { nowMonotonic - $0 < 300 } == true)
         var switchedToOCR = false
         let start = nowMonotonic
@@ -7326,7 +7327,7 @@ class ActionHandler {
     /// Only a recent measurement counts: a tree is slow while a heavy page
     /// is up, and taps should probe again once the app has moved on.
     private func isSlowTree(_ bid: String) -> Bool {
-        (treeCost[bid] ?? 0) > Self.slowTreeSeconds && nowMonotonic - treeCostAt < 20
+        ForegroundApp.isQuiet(bid) || (treeCost[bid] ?? 0) > Self.slowTreeSeconds && nowMonotonic - treeCostAt < 20
     }
     /// Set when locateElement found a match on a slow tree but skipped
     /// making it live: callers act on its frame.
@@ -7377,7 +7378,7 @@ class ActionHandler {
         // (cpu_resource_fatal, iOS 16). This check used to run only at the end.
         // Known not to answer moments ago: every route below waits out the
         // AX timeout again (10s+, past the call limit).
-        if let bid = bid, (treeCost[bid] ?? 0) >= 99, nowMonotonic - treeCostAt < 20 {
+        if let bid = bid, ForegroundApp.isQuiet(bid) || (treeCost[bid] ?? 0) >= 99 && nowMonotonic - treeCostAt < 20 {
             lastLocateError = JSONRPCError(code: -32000, message:
                 "\(bid)'s accessibility isn't answering right now, so '\(query)' can't be looked up. Read the screen " +
                 "with screen_text and tap by coordinate; try find_element again in ~20s.", data: nil)

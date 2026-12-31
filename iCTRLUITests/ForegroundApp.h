@@ -96,6 +96,7 @@ NS_ASSUME_NONNULL_BEGIN
 ///
 /// Returns nil when the snapshot is unavailable, so callers can fall back.
 + (nullable id)safeSnapshotOfElement:(id)element;
++ (BOOL)isQuiet:(nullable NSString *)bundleId NS_SWIFT_NAME(isQuiet(_:));
 
 /// Reads a BOOL property of an element without letting it kill the runner.
 ///

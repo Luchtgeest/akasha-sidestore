@@ -680,8 +680,17 @@ static id ICTRLDeepestLabelledNode(id snapshot, NSUInteger depth) {
     return best;
 }
 
+/// Apps whose main thread hangs when their accessibility tree is requested
+/// (a chat full of photos): never ask, read the screen by OCR instead.
++ (BOOL)isQuiet:(nullable NSString *)bundleId {
+    static NSSet<NSString *> *quiet;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{ quiet = [NSSet setWithObjects:@"com.iwilab.KakaoTalk", nil]; });
+    return bundleId.length > 0 && [quiet containsObject:bundleId];
+}
+
 + (nullable id)safeSnapshotOfElement:(id)element {
-    if (!element) { return nil; }
+    if (!element || [self isQuiet:[self bundleIDOfElement:element]]) { return nil; }
     @try {
         SEL sel = NSSelectorFromString(@"snapshotWithError:");
         if (![element respondsToSelector:sel]) { return nil; }
@@ -732,6 +741,7 @@ static id ICTRLDeepestLabelledNode(id snapshot, NSUInteger depth) {
 + (nullable id)boundedSnapshotForBundleID:(NSString *)bundleId
                                  maxDepth:(NSInteger)maxDepth
                               maxChildren:(NSInteger)maxChildren {
+    if ([self isQuiet:bundleId]) { return nil; }
     @try {
         Class appClass = NSClassFromString(@"XCUIApplication");
         if (!appClass) { return nil; }
