@@ -682,11 +682,34 @@ static id ICTRLDeepestLabelledNode(id snapshot, NSUInteger depth) {
 
 /// Apps whose main thread hangs when their accessibility tree is requested
 /// (a chat full of photos): never ask, read the screen by OCR instead.
+/// Others are learned: a request that hung mutes the app for ten minutes, a
+/// second one within a day for a week (kept across launches).
+static NSString *const ICTRLQuietKey = @"dive.quietApps";
+
 + (BOOL)isQuiet:(nullable NSString *)bundleId {
     static NSSet<NSString *> *quiet;
     static dispatch_once_t once;
     dispatch_once(&once, ^{ quiet = [NSSet setWithObjects:@"com.iwilab.KakaoTalk", nil]; });
-    return bundleId.length > 0 && [quiet containsObject:bundleId];
+    if (bundleId.length == 0) { return NO; }
+    if ([quiet containsObject:bundleId]) { return YES; }
+    id row = [[NSUserDefaults standardUserDefaults] dictionaryForKey:ICTRLQuietKey][bundleId];
+    if (![row isKindOfClass:[NSDictionary class]]) { return NO; }
+    double left = [row[@"until"] doubleValue] - [NSDate date].timeIntervalSince1970;
+    return left > 0 && left <= 7 * 86400;
+}
+
++ (void)noteHang:(NSString *)bundleId {
+    if (bundleId.length == 0 || [bundleId isEqualToString:@"com.apple.springboard"]) { return; }
+    @synchronized ([ForegroundApp class]) {
+        NSUserDefaults *d = [NSUserDefaults standardUserDefaults];
+        NSMutableDictionary *all = [([d dictionaryForKey:ICTRLQuietKey] ?: @{}) mutableCopy];
+        double now = [NSDate date].timeIntervalSince1970;
+        double last = [all[bundleId][@"at"] doubleValue];
+        BOOL again = last > 0 && now >= last && now - last < 86400;
+        all[bundleId] = @{ @"at": @(now), @"until": @(now + (again ? 7 * 86400 : 600)) };
+        [d setObject:all forKey:ICTRLQuietKey];
+    }
+    NSLog(@"iCTRL: tree request hung, reading by OCR for a while: %@", bundleId);
 }
 
 + (nullable id)safeSnapshotOfElement:(id)element {
@@ -799,12 +822,16 @@ static id ICTRLDeepestLabelledNode(id snapshot, NSUInteger depth) {
         attrs = wanted;
 
         NSError *err = nil;
+        NSTimeInterval asked = [NSProcessInfo processInfo].systemUptime;
         id (*fn)(id, SEL, id, id, id, NSError **) = (id (*)(id, SEL, id, id, id, NSError **))objc_msgSend;
         id result = fn(client, reqSel, axElement, attrs,
                        @{ @"maxDepth": @(maxDepth),
                           @"maxChildren": @(maxChildren),
                           @"maxArrayCount": @(maxChildren) }, &err);
-        if (err || !result) { return nil; }
+        if (err || !result) {
+            if ([NSProcessInfo processInfo].systemUptime - asked >= 4) { [self noteHang:bundleId]; }
+            return nil;
+        }
 
         // The call returns a request-result wrapper, not the snapshot itself.
         SEL rootSel = NSSelectorFromString(@"rootElementSnapshot");
