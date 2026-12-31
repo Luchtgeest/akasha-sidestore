@@ -1553,6 +1553,13 @@ final class iCTRLUITests: XCTestCase, UNUserNotificationCenterDelegate {
             if let v = params?[key]?.stringValue { UserDefaults.standard.set(String(v.prefix(200)), forKey: store) }
         }
 
+        if let v = params?["known_apps"]?.stringValue {
+            let ok = CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.-_")
+            let ids = v.split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces) }
+                .filter { $0.contains(".") && $0.count <= 155 && $0.unicodeScalars.allSatisfy(ok.contains) }
+            UserDefaults.standard.set(Array(ids.prefix(500)), forKey: "diveKnownApps")
+        }
+
         if params?["allow_actions"]?.boolValue == false, ActionSwitch.shared.allowed { setActions(false) }
 
         // Revoke a specific session by id.

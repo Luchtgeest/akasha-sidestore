@@ -271,6 +271,49 @@ static BOOL ICTRLAnyMapped = NO;
     return nil;
 }
 
++ (nullable NSString *)daemonBundleIDForPID:(pid_t)pid how:(NSString **)how {
+    NSString *note = @"no session";
+    @try {
+        Class sessionClass = NSClassFromString(@"XCTRunnerDaemonSession");
+        SEL shared = NSSelectorFromString(@"sharedSession");
+        id session = [sessionClass respondsToSelector:shared] ? [sessionClass performSelector:shared] : nil;
+        id proxy = nil;
+        SEL proxySel = NSSelectorFromString(@"daemonProxy");
+        if ([session respondsToSelector:proxySel]) { proxy = [session performSelector:proxySel]; }
+        NSArray *asks = @[ @[ session ?: [NSNull null], @"requestBundleIDForPID:completion:" ],
+                           @[ session ?: [NSNull null], @"requestBundleIDForPID:reply:" ],
+                           @[ proxy ?: [NSNull null], @"_XCT_requestBundleIDForPID:reply:" ] ];
+        note = @"not offered";
+        for (NSArray *ask in asks) {
+            id target = ask[0];
+            SEL sel = NSSelectorFromString(ask[1]);
+            if (target == [NSNull null] || ![target respondsToSelector:sel]) { continue; }
+            __block NSString *found = nil;
+            __block NSString *why = @"no answer";
+            dispatch_semaphore_t sem = dispatch_semaphore_create(0);
+            NSObject *lock = [NSObject new];
+            void (^reply)(id, NSError *) = ^(id bid, NSError *err) {
+                @synchronized (lock) {
+                    if ([bid isKindOfClass:[NSString class]] && [bid length] > 0) { found = [bid copy]; }
+                    else { why = err.localizedDescription ?: @"empty"; }
+                }
+                dispatch_semaphore_signal(sem);
+            };
+            void (*fn)(id, SEL, int, id) = (void (*)(id, SEL, int, id))objc_msgSend;
+            fn(target, sel, (int)pid, reply);
+            dispatch_semaphore_wait(sem, dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.5 * NSEC_PER_SEC)));
+            @synchronized (lock) {
+                if (found) { if (how) { *how = ask[1]; } return found; }
+                note = [NSString stringWithFormat:@"%@: %@", ask[1], why];
+            }
+        }
+    } @catch (NSException *e) {
+        note = e.name;
+    }
+    if (how) { *how = note; }
+    return nil;
+}
+
 + (nullable NSArray<NSDictionary *> *)installedAppsUserOnly:(BOOL)userOnly {
     @try {
         Class wsClass = NSClassFromString(@"LSApplicationWorkspace");

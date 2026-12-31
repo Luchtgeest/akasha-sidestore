@@ -53,7 +53,8 @@ final class ActionSwitch {
         "list_apps", "installed_apps", "resolve_app", "search_app", "search_apps",
     ]
     private static let narrowingConfig: Set<String> = ["stop_server", "clear_sessions", "revoke_session_id",
-                                                      "intro_name", "intro_set", "intro_own"]      // words on the start screen, nothing else
+                                                      "intro_name", "intro_set", "intro_own",      // words on the start screen, nothing else
+                                                      "known_apps"]      // names to recognise the app in front by, opens nothing
 
     static func isAction(_ method: String) -> Bool { !readMethods.contains(method) }
 

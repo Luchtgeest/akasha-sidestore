@@ -233,6 +233,10 @@ NS_ASSUME_NONNULL_BEGIN
 /// Every cached placement by bundle id, without refreshing any.
 + (NSDictionary<NSString *, NSDictionary *> *)allViewports;
 
+/// Bundle id of a running process, asked of the test daemon; nil when it does
+/// not answer in time. `how` names what answered (or why nothing did).
++ (nullable NSString *)daemonBundleIDForPID:(pid_t)pid how:(NSString *_Nullable *_Nullable)how;
+
 /// Whether any app was last seen drawn smaller than the screen (split view).
 /// False for a full-screen session, whose taps then skip every check.
 + (BOOL)splitViewActive;

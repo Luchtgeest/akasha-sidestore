@@ -209,6 +209,21 @@ class ActionHandler {
         // which can block for seconds, on every call that names the front
         // app (several per screen_text — most of the call's time).
         if let cached = frontByPID[pid] { return cached }
+        // Nothing knew this pid a moment ago: don't walk every list again on
+        // each call of the same step.
+        if let miss = frontMiss, miss.pid == pid, nowMonotonic - miss.at < 20 { return nil }
+        // The test daemon can name a process outright. Asked before probing.
+        if daemonNameMisses < 3 {
+            var how: NSString?
+            if let bid = ForegroundApp.daemonBundleID(forPID: pid, how: &how), !bid.isEmpty {
+                daemonNameMisses = 0
+                frontByPID[pid] = bid
+                iCTRLUITests.logBuffer.append("🔍 front app named by the daemon (\(how ?? ""))")
+                return bid
+            }
+            daemonNameMisses += 1
+            iCTRLUITests.logBuffer.append("🔍 daemon did not name the front app (\(how ?? ""))")
+        }
         var candidates: [String] = recentApps
         for e in AppMemory.shared.openedApps().prefix(12) {
             if let b = e["bundle_id"] as? String, !candidates.contains(b) { candidates.append(b) }
@@ -240,6 +255,7 @@ class ActionHandler {
         let t0 = nowMonotonic
         var tried = Set(candidates.prefix(30))
         var more: [String] = AppMemory.shared.openedApps().compactMap { $0["bundle_id"] as? String }
+        more = (UserDefaults.standard.stringArray(forKey: "diveKnownApps") ?? []) + more
         more += Self.builtInApps.compactMap { $0["bundle_id"] }
         for b in more where b != springboard && tried.insert(b).inserted {
             if AppState(rawValue: ForegroundApp.appState(forBundleID: b)) == .foreground {
@@ -251,8 +267,12 @@ class ActionHandler {
         }
         iCTRLUITests.logBuffer.append(String(format: "🔍 front pid %d matched no known app (%.0fms)",
                                              pid, (nowMonotonic - t0) * 1000))
+        frontMiss = (pid, nowMonotonic)
         return nil
     }
+
+    private var frontMiss: (pid: pid_t, at: TimeInterval)?
+    private var daemonNameMisses = 0
 
     private static let commonSystemApps = [
         "com.apple.AppStore", "com.apple.mobilesafari", "com.apple.Preferences", "com.apple.mobileslideshow",
@@ -1871,6 +1891,8 @@ class ActionHandler {
         refStore.removeAll()
         cachedPointSize = nil
         frontByPID.removeAll()
+        frontMiss = nil
+        daemonNameMisses = 0
         lastSeen = nil
 
         iCTRLUITests.logBuffer.append("♻️ reset — cleared \(refCount) refs")

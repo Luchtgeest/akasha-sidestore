@@ -1,7 +1,7 @@
 name: build
 on:
   push:
-    branches: [personal/dive-v1.4]
+    branches: [personal/dive-v1.5]
 permissions:
   contents: read
 concurrency:
@@ -9,7 +9,7 @@ concurrency:
   cancel-in-progress: true
 jobs:
   build:
-    name: Dive Personal V1.4
+    name: Dive Personal V1.5
     runs-on: xcode-27
     timeout-minutes: 30
     steps:
@@ -39,7 +39,7 @@ jobs:
           test "$(ls "$APP/PlugIns")" = iCTRLUITests.xctest || no "plugins"
           test -z "$(find "$APP" -name '*.appex' -o -name '*.mobileprovision')" || no "extra files"
           test "$(get CFBundleDisplayName "$APP")" = "Akasha Dive" || no "name"
-          test "$(get CFBundleShortVersionString "$APP")" = 1.4 || no "version"
+          test "$(get CFBundleShortVersionString "$APP")" = 1.5 || no "version"
           test "$(get CFBundleIdentifier "$XCT")" = "$(get CFBundleIdentifier "$APP").iCTRLUITests" || no "bundle id"
           get CFBundleVersion "$XCT"
           get UILaunchScreen "$APP" > /dev/null || no "launch screen"
@@ -54,11 +54,11 @@ jobs:
           codesign --verify --deep --strict "$APP"
           lipo -archs "$BIN"
           otool -l "$BIN" | grep -A4 LC_BUILD_VERSION
-          mv release/iCTRLUITests-Runner.ipa "Dive Personal V1.4.ipa"
-          shasum -a 256 "Dive Personal V1.4.ipa"
+          mv release/iCTRLUITests-Runner.ipa "Dive Personal V1.5.ipa"
+          shasum -a 256 "Dive Personal V1.5.ipa"
       - uses: actions/upload-artifact@v7
         with:
-          name: Dive Personal V1.4
-          path: Dive Personal V1.4.ipa
+          name: Dive Personal V1.5
+          path: Dive Personal V1.5.ipa
           if-no-files-found: error
           retention-days: 3
